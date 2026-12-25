@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Budget">
+  <title>Budget</title>
+  <!-- One letter B, made of a white dollar sign laid over an orange rupee sign -->
+  <rect width="512" height="512" fill="#1240e0"/>
+  <g fill="none" stroke="#ff9a5c">
+    <path d="M298 112C386 112 386 250 298 250M170 214V400" stroke-width="54"/>
+    <path d="M112 181H352" stroke-width="34"/>
+    <path d="M196 250L330 408" stroke-width="36"/>
+  </g>
+  <g fill="none" stroke="#fff">
+    <path d="M300 112H206A36 36 0 0 0 170 148V214A36 36 0 0 0 206 250H290C396 250 396 400 290 400H112" stroke-width="54"/>
+    <path d="M250 46V112M250 400V466" stroke-width="42"/>
+  </g>
+</svg>
