@@ -17,10 +17,10 @@ function app() {
     bills: [], yearly: [], cards: [], loan: { name: '', amt: 0, due: 0, last: '' }, zero: { name: '', bal: 0, min: 0, due: 0, ends: '' }, home: { cur: '₹', bal: 1000000, rate: 8, pay: 40000, fx: 80, extra: false }, family: 16000, fee: 3 }));
     S = clone(BASE); saved = clone(S);
     const T = {
-      add: c => { const x = { note: '', fee: 0, hl: 0, fam: 0, ...c }; S.conv.push(x); sendLines(x); },
+      add: c => { const x = { note: '', fee: 0, hl: 0, ex: 0, fam: 0, ...c }; S.conv.push(x); sendLines(x); },
       edit: (id, o) => { const c = S.conv.find(x => x.id === id); if (o.d) { if (!convDate(c, o.d)) return false; delete o.d; } Object.assign(c, o); sendLines(c); return true; },
       drop: id => { S.conv = S.conv.filter(x => x.id !== id); },
-      see: k => { S = clean(S); R = calc(S); B = book(S, R); const o = B[k], f = p => { const r = sendRow(S, o.m, p), x = o.rows.find(y => y.r === r); return x ? { req: x.req, paid: x.paid, rem: x.rem, on: x.on } : { req: 0, paid: 0, rem: 0, on: '' }; }; return JSON.stringify({ hl: f('hl'), fam: f('fam'), need: o.need, paid: o.paid, balance: o.balance }); }
+      see: k => { S = clean(S); R = calc(S); B = book(S, R); const o = B[k], f = p => { const r = sendRow(S, o.m, p), x = o.rows.find(y => y.r === r); return x ? { req: x.req, paid: x.paid, rem: x.rem, on: x.on } : { req: 0, paid: 0, rem: 0, on: '' }; }; return JSON.stringify({ hl: f('hl'), ex: f('ex'), fam: f('fam'), need: o.need, paid: o.paid, balance: o.balance }); }
     };`);
   return { run, see: k => JSON.parse(run(`T.see('${k}')`)), add: c => run(`T.add(${JSON.stringify(c)})`), edit: (id, o) => run(`T.edit('${id}', ${JSON.stringify(o)})`), drop: id => run(`T.drop('${id}')`) };
 }
@@ -71,8 +71,8 @@ test('a month that lost its line gets it back', () => {
   const a = app(); a.run(`S.months[0].rows = S.months[0].rows.filter(r => r.link !== 'emi')`); near(a.see('2027-01').hl.paid, 0); a.add({ ...JAN, fam: 0, fee: 0 }); near(a.see('2027-01').hl.paid, 400);
 });
 test('a month typed before the plan has the same line, without a link', () => {
-  const a = app(); a.run(`{ const m = clone(S.months[0]); m.id = '2026-12'; m.rows = m.rows.map(r => { const o = { ...r, req: r.link === 'emi' ? 510 : r.link === 'family' ? 210 : 0, paid: 0 }; delete o.link; return o; }); m.inc = []; S.months.unshift(m); }`);
-  near(a.see('2026-12').hl.req, 510); a.add({ ...JAN, d: '2026-12-24', m: '2026-12' }); const x = a.see('2026-12'); near(x.hl.paid, 400); near(x.hl.req, 400); near(x.fam.paid, 165); near(a.see('2027-01').paid, 0);
+  const a = app(); a.run(`{ const m = clone(S.months[0]); m.id = '2026-12'; m.rows = m.rows.map(r => { const o = { ...r, req: r.link === 'emi' ? 500 : r.link === 'family' ? 203 : 0, paid: 0 }; delete o.link; return o; }); m.inc = []; S.months.unshift(m); }`);
+  near(a.see('2026-12').hl.req, 500); a.add({ ...JAN, d: '2026-12-24', m: '2026-12' }); const x = a.see('2026-12'); near(x.hl.paid, 400); near(x.hl.req, 400); near(x.fam.paid, 165); near(a.see('2027-01').paid, 0);
 });
 test('the plan and the forecast use the same dollars as Expenses', () => {
   const a = app(); a.add(JAN); a.see('2027-01'); const r = JSON.parse(a.run(`JSON.stringify(R.out[S.track].rows[0])`)); near(r.emi, 400); near(r.family + r.more, 165);
@@ -80,4 +80,38 @@ test('the plan and the forecast use the same dollars as Expenses', () => {
 });
 test('a conversion survives a backup, and damaged ones are dropped', () => {
   const a = app(); a.add(JAN); a.run(`S.conv.push({ id: 'bad', d: 'x', m: '2027-01', hl: 5, fam: 0, fx: 0, fee: 0 }); S = clean(JSON.parse(JSON.stringify(S)));`); assert.equal(a.run('S.conv.length'), 1); near(a.see('2027-01').paid, 565);
+});
+
+/* The extra payment to the home loan, and the plan typed in Money to India */
+const EXTRA = `S.v.extraFrom = 0`, row = (a, i = 0) => JSON.parse(a.run(`R = calc(S); JSON.stringify(R.out[S.track].rows[${i}])`));
+test('with extra payments on, spare money is the extra, in dollars and rupees', () => {
+  const a = app(); a.run(EXTRA); const x = a.see('2027-01'), r = row(a); near(x.ex.req, Math.round((r.extra + r.toLoan) * 100) / 100); assert.ok(x.ex.req > 0); near(r.exPlan, Math.round(x.ex.req * 80), 'rupees'); near(x.ex.paid, 0);
+});
+test('an extra amount typed for a month is what Expenses asks for, and what the loan gets', () => {
+  const a = app(); a.run(EXTRA); a.see('2027-01'); const was = row(a); a.run(`S.months[0].ex = 24000`); const x = a.see('2027-01'); near(x.ex.req, 300); near(x.ex.paid, 0);
+  const r = row(a); near(r.loan, was.loan + was.exRs - 24000, 'loan'); near(r.left, was.left + was.extra + was.toLoan - 300, 'left in checking');
+});
+test('a conversion can carry all three at once, and all three are paid', () => {
+  const a = app(); a.run(EXTRA); a.see('2027-01'); const plan = row(a).exPlan; a.add({ ...JAN, ex: plan }); const x = a.see('2027-01');
+  near(x.hl.paid, 400); near(x.fam.paid, 165); near(x.ex.paid, Math.round(plan) / 100); near(x.ex.req, x.ex.paid); near(x.ex.rem, 0); near(row(a).exRs, plan); assert.equal(x.ex.on, '2027-01-10');
+});
+test('part of the extra sent leaves the rest to pay', () => {
+  const a = app(); a.run(EXTRA); a.run(`S.months[0].ex = 24000`); a.add({ ...JAN, hl: 0, fam: 0, ex: 10000, fee: 4 }); const x = a.see('2027-01'); near(x.ex.paid, 104); near(x.ex.req, 244); near(x.hl.paid, 0);
+});
+test('sending more than the plan counts in full', () => {
+  const a = app(); a.add({ ...JAN, hl: 0, fam: 0, ex: 50000, fee: 0 }); const x = a.see('2027-01'); near(x.ex.paid, 500); near(x.ex.req, 500); near(row(a).exRs, 50000);
+});
+test('deleting an extra payment puts the plan back exactly', () => {
+  const a = app(); a.run(EXTRA); const was = a.see('2027-01'); a.add({ ...JAN, ex: 9000 }); a.drop('c1'); assert.deepEqual(a.see('2027-01'), was);
+});
+test('Required follows the rupees planned for the month', () => {
+  const a = app(); a.run(`Object.assign(S.months[0], { hl: 48000, fam: 24000, fee: 1 })`); const x = a.see('2027-01'); near(x.hl.req, 600); near(x.fam.req, 301); near(x.paid, 0);
+});
+test('a Required amount typed on the line earlier becomes the plan of its month', () => {
+  const a = app(); a.run(`sendRow(S, S.months[0], 'fam').req = 253`); near(a.see('2027-01').fam.req, 253); assert.equal(a.run(`planned(S.months[0]).fam`), 20000);
+});
+test('last year\'s bills set the utilities of each month, and a missing one takes the average', () => {
+  const a = app(); a.run(`FRESH = false; S.months[0].rows.push({ ...S.months[0].rows.find(r => r.link === 'util1'), id: 'power', link: 'util2' }); for (const [id, u] of [['2026-07', 90], ['2026-08', 120]]) { const m = clone(S.months[0]); m.id = id; m.rows = m.rows.filter(r => /^util/.test(r.link)).map(r => { const o = { ...r, req: r.link === 'util1' ? u : 20, paid: 0 }; delete o.link; return o; }); m.inc = []; S.months.push(m); }`);
+  const s = JSON.parse(a.run('JSON.stringify(seasons(S))')); assert.deepEqual([s[6], s[7], s[0]], [[90, 20], [120, 20], [105, 20]]);
+  assert.equal(a.run('S.v.utilities *= 2, JSON.stringify(seasons(S)[6])'), '[180,40]');
 });

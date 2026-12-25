@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AE6SoVhmcvbflK3wYicJ0HRo2QSeiJsLIQggDD/LrLg=' 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NQzQZ4HowTg1WSOCEndF+84Pj0GFFyM32ctVwtB09T4=' 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#1240e0">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b3fc4">
@@ -329,6 +329,7 @@ header #add{background:var(--add);border-color:var(--add);color:var(--onadd)}#ad
     <div><label for="cv-d">Date sent</label><input type="date" id="cv-d"></div>
     <div><label for="cv-m">Counts in</label><select id="cv-m"></select></div>
     <div id="cv-hlw"><label for="cv-hl" id="cv-hll"></label><input id="cv-hl" data-amt inputmode="decimal"></div>
+    <div id="cv-exw"><label for="cv-ex" id="cv-exl"></label><input id="cv-ex" data-amt inputmode="decimal"></div>
     <div><label for="cv-fam" id="cv-faml"></label><input id="cv-fam" data-amt inputmode="decimal"></div>
     <div id="cv-fxw"><label for="cv-fx" id="cv-fxl"></label><input id="cv-fx" data-amt inputmode="decimal" placeholder="0.00"></div>
     <div><label for="cv-fee" id="cv-feel"></label><input id="cv-fee" data-amt inputmode="decimal" placeholder="0.00"></div>
@@ -486,14 +487,23 @@ function derive(v) {
 
 const installments = (v, i) => r2((i < v.inst1N ? v.inst1 : 0) + (i < v.inst2N ? v.inst2 : 0));   // card installments still running, on top of everyday cards
 const sentIn = (v, i) => {                                                   // the money sent home in one month: what you typed for it, and the plan's figure for anything left blank
-  const o = v.send && v.send[i] || {}, c = o.conv, or = (a, b) => a == null ? b : a, fx = or(o.fx, v.fx), fee = or(o.fee, v.fee), emiInr = or(o.hl, i < 0 ? v.emi0 : v.emi), familyInr = or(o.fam, v.familyInr), moreInr = o.fam == null && i >= 0 && isExtra(v, i) ? v.familyExtra : 0;
+  const o = v.send && v.send[i] || {}, c = o.conv, or = (a, b) => a == null ? b : a, fx = or(o.fx, v.fx), fee = or(o.fee, o.fam === 0 ? 0 : v.fee), emiInr = or(o.hl, i < 0 ? v.emi0 : v.emi), familyInr = or(o.fam, v.familyInr), moreInr = o.fam == null && i >= 0 && isExtra(v, i) ? v.familyExtra : 0;
   if (c) { const all = familyInr + moreInr, hl = Math.max(emiInr, c.hl), fam = Math.max(all, c.fam); return { fx: c.fx, fee: c.fam ? c.fee : fee, emiInr: hl, familyInr: fam, moreInr: 0, emi: r2(c.hlUsd + r2((hl - c.hl) / c.fx)), family: r2(c.famUsd + r2((fam - c.fam) / c.fx) + (c.fam ? 0 : fee)), more: 0 }; }   // converted money at its own rate, and the rest of the plan at the latest one
   const family = r2(familyInr / fx + fee); return { fx, fee, emiInr, familyInr, moreInr, emi: r2(emiInr / fx), family, more: r2(r2((familyInr + moreInr) / fx + fee) - family) };
 };
-const convUsd = c => { const hl = r2(c.hl / c.fx), fam = r2(c.fam / c.fx); return c.fam ? { hl, fam: r2(fam + c.fee) } : { hl: r2(hl + c.fee), fam }; };   // the fee goes with the family money, or with the loan when that is all you sent
+function extraIn(v, i, spare, before) {                                      // the extra loan payment of one month: what you typed or converted, and the plan's spare money for anything left blank. "before" is the spare money without the conversion
+  const o = v.send && v.send[i] || {}, c = o.conv, rate = o.fx == null ? v.fx : o.fx, fx = c ? c.fx : rate, plan = o.ex != null ? o.ex : Math.round(c ? Math.min(spare, before) * Math.min(rate, fx) : spare * fx);
+  if (c && c.ex) { const inr = Math.max(plan, c.ex); return { usd: r2(c.exUsd + r2((inr - c.ex) / fx)), inr, plan }; }
+  return o.ex != null ? { usd: r2(o.ex / fx), inr: o.ex, plan } : { usd: spare, inr: null, plan: Math.round(spare * fx) };
+}
+const utilIn = (v, i) => {                                                   // the two utility bills of one month: the same month of last year's bills, or an even split when there are none
+  if (v.season) return v.season[ym(i).m]; const { util1, util2 } = KIT.split, a = r2(v.utilities * util1 / (util1 + util2)); return [a, r2(v.utilities - a)];
+};
+const convUsd = c => { const u = { hl: r2(c.hl / c.fx), ex: r2((c.ex || 0) / c.fx), fam: r2(c.fam / c.fx) }, k = c.fam ? 'fam' : c.hl ? 'hl' : 'ex'; u[k] = r2(u[k] + c.fee); return u; };   // the fee goes with the family money, or with the loan when that is all you sent
+const convAll = c => { const u = convUsd(c); return r2(u.hl + u.ex + u.fam); };
 function convSum(list) {                                                     // every conversion added up, by the month it counts in
-  const out = {}; for (const c of list.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)) { const u = convUsd(c), x = out[c.m] = out[c.m] || { n: 0, hl: 0, fam: 0, hlUsd: 0, famUsd: 0, fee: 0, fx: 0, hlOn: '', famOn: '' };
-    x.n++; x.fx = c.fx; if (c.hl) { x.hl += c.hl; x.hlUsd = r2(x.hlUsd + u.hl); x.hlOn = c.d; } if (c.fam) { x.fam += c.fam; x.famUsd = r2(x.famUsd + u.fam); x.fee = r2(x.fee + c.fee); x.famOn = c.d; } }
+  const out = {}; for (const c of list.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)) { const u = convUsd(c), x = out[c.m] = out[c.m] || { n: 0, hl: 0, ex: 0, fam: 0, hlUsd: 0, exUsd: 0, famUsd: 0, fee: 0, fx: 0, hlOn: '', exOn: '', famOn: '' };
+    x.n++; x.fx = c.fx; if (c.hl) { x.hl += c.hl; x.hlUsd = r2(x.hlUsd + u.hl); x.hlOn = c.d; } if (c.ex) { x.ex += c.ex; x.exUsd = r2(x.exUsd + u.ex); x.exOn = c.d; } if (c.fam) { x.fam += c.fam; x.famUsd = r2(x.famUsd + u.fam); x.fee = r2(x.fee + c.fee); x.famOn = c.d; } }
   return out;
 }
 const isExtra = (v, i) => v.extraMonths >> ym(i).m & 1;                       // months with more for the family, the same every year
@@ -514,7 +524,8 @@ function run(v, p, base, act) {
   const o0 = FRESH ? 0 : v.loan * rate / 365 * daysTo(0), none = FRESH && !(v.loan > 0), own = i => v.own && v.own[i] != null ? r2(v.own[i] - v.other) : 0;
   let loan = Math.max(0, v.loan + o0 - (FRESH ? 0 : v.emi0)), interest = o0, card = v.card, fund = v.fund0, refiBal = 0, refiCost = 0;
   let paid = loan <= 0 ? 0 : null, full = fund >= d.target - .01 ? -1 : null, cardDone = null, saved = 0;
-  const rows = [], more = i => sentIn(v, i).more, moved = i => { const x = sentIn(v, i); return r2(x.emi + x.family - d.emi - d.family + own(i)); }, ahead = (i, to) => { let t = 0; for (let j = i + 1; j <= to; j++) t += more(j) + moved(j) + installments(v, j); return t; };
+  const swing = i => v.season ? r2(utilIn(v, i)[0] + utilIn(v, i)[1] - v.utilities) : 0, all = x => x.emi + x.family + x.more, offPlan = i => { const o = v.send && v.send[i]; return o && o.conv ? r2(all(sentIn(v, i)) - all(sentIn({ ...v, send: { [i]: { ...o, conv: null } } }, i))) : 0; };   // how far a conversion moved the month's costs
+  const rows = [], more = i => sentIn(v, i).more, moved = i => { const x = sentIn(v, i); return r2(x.emi + x.family - d.emi - d.family + own(i) + swing(i)); }, ahead = (i, to) => { let t = 0; for (let j = i + 1; j <= to; j++) t += more(j) + moved(j) + installments(v, j); return t; };
   const real = (a, k, plan) => !a || a[k] == null ? plan : a.done ? a[k] : a[k] > 0 ? Math.max(plan, a[k]) : plan;   // an unfinished month counts only what is above the plan
   for (let i = 0; i < HORIZON; i++) {
     const { y, m } = ym(i), take = i < v.payFrom ? v.payNow : v.payNew, loan2 = i <= v.loan2Last ? v.loan2 : 0;
@@ -542,18 +553,20 @@ function run(v, p, base, act) {
     const put = real(a, 'fund', f + toFund); if (put !== f + toFund) { toFund = Math.min(toFund, Math.max(0, put)); f = r2(put - toFund); }
     const spare = take - cost - loan2 - e - f;
     let extra = !none && i >= v.extraFrom ? Math.max(0, spare - v.buffer) : 0;
-    const sent = real(a, 'extra', extra + toLoan); if (sent !== extra + toLoan) { toLoan = Math.min(toLoan, sent); extra = r2(sent - toLoan); }
-    const left = spare - extra + (none ? bonus - toFund : 0);
+    const planLoan = toLoan, put2 = n => { if (n !== extra + toLoan) { toLoan = Math.min(toLoan, n); extra = r2(n - toLoan); } }, h = none ? null : extraIn(v, i, extra + toLoan, toLoan + (i >= v.extraFrom ? Math.max(0, spare + offPlan(i) - v.buffer) : 0));
+    if (h) put2(h.usd); const want = extra + toLoan, sent = real(a, 'extra', want), conv = v.send && v.send[i] && v.send[i].conv; put2(sent);
+    const exRs = h && sent === want && h.inr != null ? h.inr : conv && conv.ex && Math.abs(sent - conv.exUsd) < .005 ? conv.ex : (extra + toLoan) * fx;   // the rupees that reach the loan
+    const left = spare - extra + (none ? bonus - toFund : planLoan - toLoan);
     fund += f + toFund + earned; if (i < 33) saved += earned;
     const short = f < 0 && fund < -.005 ? Math.min(-f, -fund) : left < -.005 ? -left : 0, bal = a && a.bal || {};
     if (bal.fund != null) fund = bal.fund;
     if (bal.card != null) { card = bal.card; if (i === REFI) refiBal = card; }
     if (card <= 0) { if (cardDone == null) cardDone = i; } else cardDone = null;
     if (full == null && fund >= d.target - .01) full = i;
-    const o = loan * rate / 365 * daysTo(i + 1), emi = a && a.done && a.emi != null && a.emi < emiUsd - .01 ? a.emi * fx : emiInr, offer = emi + (extra + toLoan) * fx, pay = Math.min(loan + o, offer);
+    const o = loan * rate / 365 * daysTo(i + 1), emi = a && a.done && a.emi != null && a.emi < emiUsd - .01 ? a.emi * fx : emiInr, offer = emi + exRs, pay = Math.min(loan + o, offer);
     interest += o; loan = Math.max(0, r2(loan + o - pay)); if (bal.loan != null) loan = bal.loan;
     if (loan > 0) paid = null; else if (paid == null) paid = i + 1;                        // cleared on the 5th of the next month
-    rows.push({ i, take, costs: cost, fx, emiInr, emi: emiUsd, family, more: more(i), inst, loan2, card: e, f, toFund, toLoan, extra, left, short, cardBal: card, fund, o, pay, loan, freed: r2((offer - pay) / fx), earned });
+    rows.push({ i, take, costs: cost, fx, emiInr, emi: emiUsd, family, more: more(i), inst, loan2, card: e, f, toFund, toLoan, extra, exRs, exPlan: h ? h.plan : 0, left, short, cardBal: card, fund, o, pay, loan, freed: r2((offer - pay) / fx), earned });
   }
   const seen = paid == null ? rows : rows.slice(0, Math.max(paid, 24)), low = seen.filter(x => x.short > 0), out = seen.filter(x => x.f < 0);
   const okBase = base.paid != null && paid != null;
@@ -637,7 +650,7 @@ const OPTIONAL = [['recap', 'Monthly recap'], ['compare', 'Compare months'], ['w
 const isOff = t => S.off.split(',').includes(t === 'month' ? 'plans' : t);
 const has = k => !FRESH || S.v[k] > 0;                                       // a budget set up in the app leaves out debts it does not have
 const LINKS = ['family', 'emi', 'extra', 'loan2', 'rent', 'util1', 'util2', 'phone', 'card', 'cardsleft', 'reserve', 'fund', 'oneoffs', 'inst1', 'inst2', 'pay1', 'pay2', 'bonus', 'carry', 'phoneback'];
-const SEND = { fx: ['conversion rate', '₹', .01, 1e5], hl: ['🏠 home loan', '₹', 0, 1e8], fam: ['family money', '₹', 0, 1e8], fee: ['conversion fee', '$', 0, 1e4] };   // typed by you for one month. Empty means the plan's figure
+const SEND = { fx: ['conversion rate', '₹', .01, 1e5], hl: ['🏠 home loan', '₹', 0, 1e8], ex: ['🏠 extra to home loan', '₹', 0, 1e8], fam: ['family money', '₹', 0, 1e8], fee: ['conversion fee', '$', 0, 1e4] };   // typed by you for one month. Empty means the plan's figure
 const sendOf = m => Object.fromEntries(Object.entries(SEND).map(([k, [, , lo, hi]]) => [k, typeof m[k] === 'number' && m[k] >= lo && m[k] <= hi ? m[k] : null])), isSent = m => Object.keys(SEND).some(k => m[k] != null);
 function clean(s) {
   if (!s || typeof s !== 'object' || !s.v || !Array.isArray(s.plans) || !Array.isArray(s.bills) || !Array.isArray(s.months) || !s.months.length) return null;
@@ -655,7 +668,7 @@ function clean(s) {
     bills: many(s.bills, 60, b => ({ id: b.id, name: text(b.name), amt: num(b.amt, 0, { lo: 0, hi: 1e7 }), mon: num(b.mon, 0, { lo: 0, hi: 14, unit: '#' }), got: bal(b.got), day: b.day == null ? null : day(b.day) })),
     cats: Array.isArray(s.cats) ? many(s.cats, 30, x => ({ id: x.id, name: text(x.name, 40) || 'Category', budget: num(x.budget, 0, { lo: 0, hi: 1e6 }) })) : clone(CATS),
     goals: Array.isArray(s.goals) ? many(s.goals, 60, x => ({ id: x.id, name: text(x.name, 60) || 'Line', grp: GRP[x.grp] ? x.grp : 'want', target: x.target == null ? null : Math.max(0, money(x.target)), src: text(x.src, 2000).split(',').filter(t => /^[a-z0-9.-]{1,64}$/i.test(t)).join() })) : clone(GOALS),
-    conv: many(s.conv, 5000, x => isDate(x.d) && /^\d{4}-\d\d$/.test(x.m) && money(x.fx) >= SEND.fx[2] && money(x.fx) <= SEND.fx[3] ? { id: x.id, d: x.d, m: x.m, hl: num(x.hl, 0, { lo: 0, hi: 1e8 }), fam: num(x.fam, 0, { lo: 0, hi: 1e8 }), fx: x.fx, fee: num(x.fee, 0, { lo: 0, hi: 1e4 }), note: text(x.note, 200) } : null),
+    conv: many(s.conv, 5000, x => isDate(x.d) && /^\d{4}-\d\d$/.test(x.m) && money(x.fx) >= SEND.fx[2] && money(x.fx) <= SEND.fx[3] ? { id: x.id, d: x.d, m: x.m, hl: num(x.hl, 0, { lo: 0, hi: 1e8 }), ex: num(x.ex, 0, { lo: 0, hi: 1e8 }), fam: num(x.fam, 0, { lo: 0, hi: 1e8 }), fx: x.fx, fee: num(x.fee, 0, { lo: 0, hi: 1e4 }), note: text(x.note, 200) } : null),
     people: many(s.people, 40, x => ({ id: x.id, name: text(x.name, 60) || 'Person', col: ['a', 'b', 'c'].includes(x.col) ? x.col : '', start: money(x.start), from: /^\d{4}-\d\d$/.test(x.from) ? x.from : mkey(0) })),
     owe: many(s.owe, 5000, x => isDate(x.d) && okId(x.p) ? { id: x.id, p: x.p, d: x.d, kind: x.kind === 'paid' ? 'paid' : 'lent', amt: money(x.amt), note: text(x.note, 200) } : null),
     track: plans.some(p => p.id === s.track) ? s.track : plans[0].id,
@@ -682,7 +695,7 @@ function diff(a, b, at = '', out = []) {
   return out;
 }
 const child = (o, k) => o == null ? undefined : Array.isArray(o) ? o.find(x => x.id === k) : Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
-const ADDED = new Set(['mon', 'res', 'got', 'day', 'fx', 'hl', 'fam', 'fee']);                                       // fields that lines written by an older version do not have
+const ADDED = new Set(['mon', 'res', 'got', 'day', 'fx', 'hl', 'ex', 'fam', 'fee']);                                       // fields that lines written by an older version do not have
 function apply(state, patch) {
   for (const [at, , now] of patch) {
     const p = at.split('|'), k = p.pop(), o = p.reduce(child, state); if (o == null || typeof o !== 'object') continue;
@@ -708,7 +721,7 @@ function describe([at, o, n]) {                                              // 
   if (t === 'goals') { if (!b) return { l: 'Needs, wants and savings, line ' + (n ? 'added' : 'removed'), o: o ? o.name : 'none', n: n ? n.name : 'none' }; const w = x => b === 'grp' ? GRP[x] : b === 'target' ? (x == null ? 'as planned' : usd(x)) : b === 'src' ? srcNames(x) : x; return { l: `${nameOf('goals', a)}, ${{ grp: 'group', target: 'target amount', src: 'what it counts' }[b] || b}`, o: w(o), n: w(n) }; }
   if (t === 'people') { if (!b) return { l: 'Person ' + (n ? 'added' : 'removed'), o: o ? o.name : 'none', n: n ? n.name : 'none' }; const w = x => b === 'start' ? usd(x) : b === 'from' ? mname(x) : b === 'col' ? (x ? W('tm.' + x, 'Column ' + x) : 'none') : x; return { l: `${nameOf('people', a)}, ${{ start: 'owed at the start', from: 'first phone share', col: 'phone share' }[b] || b}`, o: w(o), n: w(n) }; }
   if (t === 'owe') { const w = x => x ? `${whoName(x.p)}, ${usd(x.amt)} on ${nice(x.d)}${x.note ? ', ' + x.note : ''}` : 'none', y = x => b === 'amt' ? usd(x) : b === 'd' ? nice(x) : b === 'p' ? whoName(x) : b === 'kind' ? (x === 'paid' ? 'they paid you' : 'you paid for them') : x || 'none'; return b ? { l: 'Money owed to you, ' + ({ amt: 'amount', d: 'date', p: 'person', kind: 'what' }[b] || b), o: y(o), n: y(n) } : { l: (n || o).kind === 'paid' ? 'Paid back to you' + (n ? '' : ', removed') : 'Money owed to you, ' + (n ? 'added' : 'removed'), o: w(o), n: w(n) }; }
-  if (t === 'conv') { const w = x => { if (!x) return 'none'; const u = convUsd(x); return `${usd(r2(u.hl + u.fam))} on ${nice(x.d)}, counted in ${mname(x.m)}${x.note ? ', ' + x.note : ''}`; }, y = x => b === 'd' ? nice(x) : b === 'm' ? mname(x) : b === 'fx' ? perUsd(x) : b === 'note' ? x || 'none' : show(x, SEND[b][1]); return b ? { l: sendTitle() + ', ' + ({ d: 'date', m: 'month it counts in', note: 'note' }[b] || SEND[b][0]), o: y(o), n: y(n) } : { l: sendTitle() + ', conversion ' + (n ? 'recorded' : 'deleted'), o: w(o), n: w(n) }; }
+  if (t === 'conv') { const w = x => { if (!x) return 'none'; return `${usd(convAll(x))} on ${nice(x.d)}, counted in ${mname(x.m)}${x.note ? ', ' + x.note : ''}`; }, y = x => b === 'd' ? nice(x) : b === 'm' ? mname(x) : b === 'fx' ? perUsd(x) : b === 'note' ? x || 'none' : show(x, SEND[b][1]); return b ? { l: sendTitle() + ', ' + ({ d: 'date', m: 'month it counts in', note: 'note' }[b] || SEND[b][0]), o: y(o), n: y(n) } : { l: sendTitle() + ', conversion ' + (n ? 'recorded' : 'deleted'), o: w(o), n: w(n) }; }
   if (t === 'off') { const w = x => x ? x.split(',').map(y => y === 'india' ? sendTitle() : (OPTIONAL.find(z => z[0] === y) || [])[1]).join(', ') : 'none'; return { l: 'Screens put away', o: w(o), n: w(n) }; }
   if (t === 'cur') return { l: 'Currency of the home loan and money sent abroad', o: (CURS.find(c => c[0] === o) || ['', o])[1], n: (CURS.find(c => c[0] === n) || ['', n])[1] };
   if (t === 'track') return { l: 'Plan used by the monthly tracker', o: nameOf('plans', o), n: nameOf('plans', n) };
@@ -812,31 +825,44 @@ function setKit(k) {                                                         // 
   KIT = { words: w, original: clone(o), updates: ups, loan2: { start: n(l.start, 0), rate: n(l.rate, 0), first: n(l.first, 0), pay: n(l.pay, 0), done: n(l.done, 0), from: isDate(l.from) ? l.from : '2026-01-09' }, split: { pay1: n(k.split.pay1, .5), util1: n(k.split.util1, 1), util2: n(k.split.util2, 1) } };
   if (FRESH) Object.assign(KIT, { fresh: 1, start: k.start, refi: REFI });
   BASE = clone(o); ups.forEach(u => bring(BASE, u.set)); BASE = clean(BASE) || o;
-  GROUPS = FIELDS.map((g, i) => [W('g.' + i, g[0]), g[1].map(f => [f[0], W('f.' + f[0], f[1]), f[2], f[3], f[4], W('n.' + f[0], '')]), g[2].map(s => [s[0], W('s.' + s[0], s[1])])]);
+  GROUPS = FIELDS.map((g, i) => [W('g.' + i, g[0]), g[1].map(f => [f[0], W('f.' + f[0], f[1]), f[2], f[3], f[4], W('n.' + f[0], '') + (f[0] === 'utilities' && !FRESH ? '. Each month uses the bills of the same month a year earlier' : '')]), g[2].map(s => [s[0], W('s.' + s[0], s[1])])]);
   FIELD = {}; GROUPS.forEach(g => g[1].forEach(f => FIELD[f[0]] = { name: f[1], unit: f[2], lo: f[3], hi: f[4] }));
   return true;
 }
 const saveKit = () => { try { localStorage.setItem(KITKEY, JSON.stringify(KIT)); } catch (e) {} if (idb) try { idb.transaction('e', 'readwrite').objectStore('e').put({ id: 'kit', kit: KIT }); } catch (e) {} };
 
 /* ---------- The monthly tracker, laid out like your Excel sheet ---------- */
-const v2 = s => { const t = s.tm, base = t.filter(x => x.id !== 'share'), all = sum(base, x => x.a + x.b + x.c); const send = {}; const conv = convSum(s.conv); s.months.forEach(m => { if (isSent(m) || conv[m.id]) send[mindex(m.id)] = { ...sendOf(m), conv: conv[m.id] }; }); const own = {}; let other = 0; if (FRESH) for (const m of s.months) own[mindex(m.id)] = other = r2(sum(m.rows.filter(r => !r.link && r.type !== 'Credit Card'), r => r.req || 0)); return { ...s.v, ...(FRESH ? { emi0: s.v.emi, cardMin1: s.v.cardMin, own, other } : {}), send, phoneBill: r2(all), phoneShare: r2(sum(t, x => x.b + x.c)) }; };
+const v2 = s => { const t = s.tm, base = t.filter(x => x.id !== 'share'), all = sum(base, x => x.a + x.b + x.c); const send = {}; const conv = convSum(s.conv); s.months.forEach(m => { const i = mindex(m.id), o = i < -1 ? {} : homePlan(s, m); if (isSent(o) || conv[m.id]) send[i] = { ...o, conv: conv[m.id] }; }); const own = {}; let other = 0; if (FRESH) for (const m of s.months) own[mindex(m.id)] = other = r2(sum(m.rows.filter(r => !r.link && r.type !== 'Credit Card'), r => r.req || 0)); return { ...s.v, ...(FRESH ? { emi0: s.v.emi, cardMin1: s.v.cardMin, own, other } : {}), send, season: seasons(s), phoneBill: r2(all), phoneShare: r2(sum(t, x => x.b + x.c)) }; };
 const CASH = 'cash';                                                         // a debit card or cash: what you buy is paid at once
+const PART = { hl: 'emi', ex: 'extra', fam: 'family' };                      // the three lines of money sent home, and what each one is linked to
+const homeLine = (s, m, r) => mindex(m.id) >= -1 && Object.keys(PART).some(k => sendRow(s, m, k) === r);
+const homePlan = (s, m) => {                                                 // the rupees planned for a month. An amount typed on its line in Expenses, as in December 2026, becomes the month's plan
+  const o = sendOf(m), fx = o.fx == null ? s.v.fx : o.fx, fee = o.fee == null ? s.v.fee : o.fee;
+  for (const k in PART) { if (o[k] != null) continue; const r = sendRow(s, m, k); if (!r || r.req == null) continue; const d = k === 'fam' ? fee : 0, x = Math.max(0, r.req - d) * fx, n = Math.round(x); o[k] = r2(n / fx + d) === r.req || !r.req ? n : r4(x); }
+  return o;
+};
+function seasons(s) {                                                        // last year's two utility bills, month by month. A month with no bill takes the average, and a new average under My numbers moves them all
+  if (FRESH || !KIT) return null; const ids = ['util1', 'util2'].map(l => (s.months.flatMap(m => m.rows).find(r => r.link === l) || {}).id), list = s.months.filter(m => mindex(m.id) < 0 && mindex(m.id) >= -12), k = ORIGINAL.v.utilities ? s.v.utilities / ORIGINAL.v.utilities : 1;
+  const bills = ids.map(id => { const out = Array(12).fill(null); if (id) list.forEach(m => { const r = m.rows.find(x => x.id === id); if (!r) return; const paid = r2(r.paid + sum(s.exp.filter(e => e.m === m.id && e.row === id && e.kind === 'paid'), e => e.amt)); out[+m.id.slice(5) - 1] = paid > 0 ? paid : r.req; }); const have = out.filter(x => x != null); return have.length ? out.map(x => x == null ? sum(have, y => y) / have.length : x) : null; });
+  return bills.every(Boolean) ? bills[0].map((x, i) => [r2(x * k), r2(bills[1][i] * k)]) : null;
+}
 const isCard = r => r.type === 'Credit Card' && !r.link;
 const sendRow = (s, m, part) => {                                            // the line of a month that holds the home loan or the family money. Months typed before the plan have the same line without a link
-  const link = part === 'hl' ? 'emi' : 'family', r = m.rows.find(x => x.link === link); if (r) return r; const ids = new Set(s.months.flatMap(x => x.rows.filter(y => y.link === link).map(y => y.id))); return m.rows.find(x => ids.has(x.id));
+  const link = PART[part], r = m.rows.find(x => x.link === link); if (r) return r; const ids = new Set(s.months.flatMap(x => x.rows.filter(y => y.link === link).map(y => y.id))); return m.rows.find(x => ids.has(x.id));
 };
 function book(s, R) {                                                        // works out every month in order
   const v = v2(s), run = R.out[s.track] || Object.values(R.out)[0], logged = {}, conv = convSum(s.conv); let prev = null; const out = {};
   for (const e of s.exp) { const k = e.m + '|' + e.row, x = logged[k] = logged[k] || { paid: 0, charge: 0, yr: 0, n: 0, on: '' }; x[e.kind] += e.amt; if (e.kind === 'charge' && e.cat === YEARLY) x.yr += e.amt; x.n++; if (e.kind === 'paid' && e.d > x.on) x.on = e.d; }
-  const { util1, util2, pay1: half } = KIT.split, util = util1 + util2;
+  const { pay1: half } = KIT.split;
   const idle = x => FRESH && x.auto && !x.req && !x.paid && !x.plan && x.r.link !== 'cardsleft';   // a line for something this budget does not have
   for (const m of s.months) {
     const i = mindex(m.id), p = run.rows[i];
-    const need = l => !p ? 0 : ({ family: r2(p.family + p.more), emi: p.emi, extra: p.extra + p.toLoan, loan2: p.loan2, rent: v.rent, util1: r2(v.utilities * util1 / util), util2: r2(v.utilities - r2(v.utilities * util1 / util)), phone: v.phoneBill, card: p.card, reserve: v.reserve, fund: p.f + p.toFund, oneoffs: v.oneoffs, inst1: i < v.inst1N ? v.inst1 : 0, inst2: i < v.inst2N ? v.inst2 : 0 }[l] || 0);
+    const need = l => !p ? 0 : ({ family: r2(p.family + p.more), emi: p.emi, extra: p.extra + p.toLoan, loan2: p.loan2, rent: v.rent, util1: utilIn(v, i)[0], util2: utilIn(v, i)[1], phone: v.phoneBill, card: p.card, reserve: v.reserve, fund: p.f + p.toFund, oneoffs: v.oneoffs, inst1: i < v.inst1N ? v.inst1 : 0, inst2: i < v.inst2N ? v.inst2 : 0 }[l] || 0);
     const rows = m.rows.map(r => { const g = logged[m.id + '|' + r.id] || { paid: 0, charge: 0, yr: 0, n: 0, on: '' }, auto = r.link && r.req == null; return { r, g, auto, plan: r.link && r.link !== 'cardsleft' ? r2(need(r.link)) : undefined, req: r2((auto ? (r.link === 'cardsleft' ? 0 : need(r.link)) : r.req) + g.charge), paid: r2(r.paid + g.paid + (r.id === CASH ? g.charge : 0)), on: r.on || g.on }; });
-    if (conv[m.id]) for (const k of ['hl', 'fam']) {                         // converted money is what was paid, and it replaces amounts typed on that line
-      const c = conv[m.id], x = c[k] && rows.find(y => y.r === sendRow(s, m, k)); if (!x) continue; const w = sentIn(v, i), all = k === 'hl' ? w.emiInr : w.familyInr, need = k === 'hl' ? w.emi : w.family;
-      x.sent = c[k + 'Usd']; x.on = c[k + 'On']; x.paid = r2(x.sent + x.g.paid); x.req = r2((all <= c[k] ? x.sent : x.r.req == null ? need : Math.max(x.r.req, x.sent)) + x.g.charge);
+    if (i >= -1 || conv[m.id]) for (const k in PART) {                       // money sent home: Required is the plan in Money to India, and Paid is what was converted. Conversions replace amounts typed on the line
+      const c = conv[m.id] || {}, r = sendRow(s, m, k), x = r && rows.find(y => y.r === r); if (!x || (i < -1 && !c[k])) continue; const w = sentIn(v, i);
+      const req = k === 'hl' ? w.emi : k === 'fam' ? r2(w.family + w.more) : p ? r2(p.extra + p.toLoan) : extraIn(v, i, 0, 0).usd; x.home = i >= -1; x.auto = x.auto || x.home;
+      if (c[k]) { x.sent = c[k + 'Usd']; x.on = c[k + 'On']; x.paid = r2(x.sent + x.g.paid); } x.req = r2((i < -1 ? Math.max(x.r.req || 0, x.sent) : req) + x.g.charge);
     }
     const used = r2(sum(rows.filter(x => isCard(x.r)), x => Math.max(x.req, x.paid) - x.g.yr));      // a yearly bill put on a card does not use up everyday money
     rows.forEach(x => { if (x.r.link === 'cardsleft') { x.plan = r2(Math.max(0, v.cards - used)); if (x.auto) x.req = r2(x.plan + x.g.charge); } x.rem = r2(x.req - x.paid); });
@@ -1015,7 +1041,7 @@ let trkKey = '', expKey = '';
 function buildTracker() {
   const m = month(), o = B[m.id], key = m.id + '/' + o.rows.map(x => x.r.id + x.r.type + x.r.pay).join() + '/' + m.inc.map(r => r.id).join() + S.months.length + isOff('india') + S.cur; view.m = m.id;
   if (key !== trkKey) {
-    trkKey = key; const to = new Set(isOff('india') ? [] : ['hl', 'fam'].map(k => sendRow(S, m, k))), P = 'months|' + m.id + '|rows|', I = 'months|' + m.id + '|inc|';
+    trkKey = key; const to = new Set(isOff('india') ? [] : Object.keys(PART).map(k => sendRow(S, m, k))), P = 'months|' + m.id + '|rows|', I = 'months|' + m.id + '|inc|';
     $('tm').innerHTML = S.months.map(x => `<option value="${x.id}">${MON[+x.id.slice(5) - 1]} ${x.id.slice(0, 4)}</option>`).join('');
     $('trk').innerHTML = '<table><thead><tr>' + ['Payment To', 'Payment Type', 'Required Amount', 'Paid Amount', 'Pay Check', 'Due Date', 'Paid Date', 'Remaining Amount', ''].map((h, i) => `<th class="${i ? '' : 'stickc'}">${h || '<span class="soft"> </span>'}</th>`).join('') + '</tr></thead><tbody>' + o.rows.map(({ r }) => { const p = P + r.id + '|', n = r.to;
       return `<tr><td class="stickc"><textarea data-p="${p}to" maxlength="80" aria-label="Payment To">${esc(n)}</textarea></td><td class="cT">${choice(p + 'type', TYPES, n + ', type')}</td><td class="cA">${cell(p + 'req', 'sum', n + ', required amount')}${r.link ? back(p + 'req') : ''}</td><td class="cA">${cell(p + 'paid', 'sum', n + ', paid amount')}${to.has(r) ? `<button class="orig" id="snt-${r.id}" data-tab="india" aria-label="${esc(n)}, open ${sendTitle()}"></button>` : ''}</td><td class="cY">${choice(p + 'pay', [...new Set([...payLabels(m.id), r.pay])], n + ', pay check')}</td><td class="cY d"><input type="date" data-p="${p}due" aria-label="${esc(n)}, due date"></td><td class="cI d"><input type="date" data-p="${p}on" aria-label="${esc(n)}, paid date"></td><td class="cR"><span id="rem-${r.id}"></span></td><td><button class="mini" data-logto="${r.id}">Add</button>${FRESH && !r.link && r.id !== CASH ? `<button class="mini" data-reprow="${r.id}" title="Use this line in every later month">Repeat</button>` : ''}<button class="mini" data-delrow="${r.id}" aria-label="Remove ${esc(n)}">×</button></td></tr>`; }).join('') + '</tbody></table>';
@@ -1036,19 +1062,19 @@ function drawTracker() {
   put('t1', usd(o.balance), !swap); put('t2', usd(o.need), !swap); put('t3', usd(o.paid), !swap); put('t4', usd(o.rem), !swap);
   $('t5l').textContent = o.i < 0 ? 'Spent on cards' : 'Everyday money left'; put('t5', usd(o.i < 0 ? o.byType['Credit Card'] ? o.byType['Credit Card'][1] : 0 : r2(S.v.cards - spent)), !swap); $('t5b').classList.toggle('neg', o.i >= 0 && spent > S.v.cards + .004);
   const names = {}; m.rows.forEach(r => names[r.id] = r.to); document.querySelectorAll('#log-row option, #explist [data-p$="|row"] option').forEach(x => { if (names[x.value] && x.textContent !== names[x.value]) x.textContent = names[x.value]; });
-  o.rows.forEach(x => { const b = $('snt-' + x.r.id); if (b) { b.textContent = x.sent ? 'Conversions ›' : 'Record ›'; ['req', 'paid', 'on'].forEach(k => { const e = document.querySelector(`#trk [data-p="months|${m.id}|rows|${x.r.id}|${k}"]`); if (e) { e.readOnly = !!x.sent; e.title = x.sent ? 'Worked out from your conversions' : ''; } }); } put('rem-' + x.r.id, usd(x.rem), !swap); $('rem-' + x.r.id).classList.toggle('neg', x.rem < -.004); });
+  o.rows.forEach(x => { const b = $('snt-' + x.r.id); if (b) { const here = homeHere(x); b.textContent = x.sent ? 'Conversions ›' : 'Record ›'; ['req', 'paid', 'on'].forEach(k => { const e = document.querySelector(`#trk [data-p="months|${m.id}|rows|${x.r.id}|${k}"]`); if (e) { e.readOnly = !!x.sent || (here && !(k !== 'req' && x.r.paid)); e.title = e.readOnly ? 'Filled in from ' + sendTitle() : ''; } }); } put('rem-' + x.r.id, usd(x.rem), !swap); $('rem-' + x.r.id).classList.toggle('neg', x.rem < -.004); });
   $('i-t').textContent = usd(o.income); $('i-e').textContent = usd(o.expected);
-  document.querySelectorAll('#track [data-null]').forEach(b => { const w = line(b.dataset.null); b.hidden = !w || w.x.r[w.k] == null || !!(w.x.sent && w.k === 'req'); b.textContent = w && w.x.plan !== undefined && w.k === 'req' ? 'Plan: ' + usd(w.x.plan) : 'Use the worked-out amount'; });
+  document.querySelectorAll('#track [data-null]').forEach(b => { const w = line(b.dataset.null); b.hidden = !w || w.x.r[w.k] == null || !!((w.x.sent || homeHere(w.x)) && w.k === 'req'); b.textContent = w && w.x.plan !== undefined && w.k === 'req' ? 'Plan: ' + usd(w.x.plan) : 'Use the worked-out amount'; });
   pivot('pt', 'Type', o.byType); pivot('pp', 'Pay', o.byPay);
   const p = S.plans.find(x => x.id === S.track); $('planuse').textContent = o.i < 0 ? '' : 'Required amounts follow the plan “' + p.name + '”.';
   $('blh').textContent = o.i < 0 ? 'What you paid, by type' : 'Paid against your plan';
   const L = o.i < 0 ? Object.keys(o.byType).sort().map(k => [k, ...o.byType[k]]) : budgetLines(o).filter(l => l[1] || l[2]);
   $('bl').innerHTML = L.map(([n, a, b]) => `<div class="bl"><p><b>${esc(n)}</b><span class="num ${b > a + .004 && a >= 0 ? 'neg' : ''}">${leftOf(a, b)}</span></p><u><i class="${b > a + .004 ? 'over' : ''}" style="width:${a > 0 ? Math.min(100, b / a * 100) : b > 0 ? 100 : 0}%"></i></u><p class="soft num"><span>${usd(b)} paid</span><span>${a < 0 ? usd(-a) + ' planned to take out' : usd(a) + ' planned'}</span></p></div>`).join('');
-  const ex = S.exp.filter(e => e.m === m.id); $('exph').textContent = ex.length ? `Added in ${mname(m.id)}: ${ex.length} ${ex.length === 1 ? 'expense' : 'expenses'}, ${usd(sum(ex, e => e.amt))}` : `No expenses added in ${mname(m.id)} yet`; const cv = convAt(m.id), cu = r2(sum(cv, c => { const u = convUsd(c); return u.hl + u.fam; })); $('exsend').hidden = !cv.length; $('exsend').lastChild.textContent = sendTitle(); $('exsend').firstChild.textContent = `Also paid this month: ${convCount(cv.length)}, ${usd(cu)}.`;
+  const ex = S.exp.filter(e => e.m === m.id); $('exph').textContent = ex.length ? `Added in ${mname(m.id)}: ${ex.length} ${ex.length === 1 ? 'expense' : 'expenses'}, ${usd(sum(ex, e => e.amt))}` : `No expenses added in ${mname(m.id)} yet`; const cv = convAt(m.id), cu = r2(sum(cv, convAll)); $('exsend').hidden = !cv.length; $('exsend').lastChild.textContent = sendTitle(); $('exsend').firstChild.textContent = `Also paid this month: ${convCount(cv.length)}, ${usd(cu)}.`;
 }
 const buysOn = r => r.type === 'Credit Card' && (!r.link || r.link === 'card');   // the cards you can shop with
 function fillRows(id, every) {                                               // the form lists only your cards, last used first in line, until another line is asked for
-  const rows = B[month().id].rows.map(x => x.r), cards = rows.filter(buysOn), here = rows.find(r => r.id === id), all = every || !cards.length || (!!here && !buysOn(here)), opt = r => `<option value="${r.id}">${esc(r.to)}</option>`;
+  const rows = B[month().id].rows.filter(x => !homeHere(x)).map(x => x.r), cards = rows.filter(buysOn), here = rows.find(r => r.id === id), all = every || !cards.length || (!!here && !buysOn(here)), opt = r => `<option value="${r.id}">${esc(r.to)}</option>`;
   $('log-row').innerHTML = all ? `<option value="">Choose the line</option><optgroup label="Cards">${cards.map(opt).join('')}</optgroup><optgroup label="Bills and other lines">${rows.filter(r => !buysOn(r)).map(opt).join('')}</optgroup>` : cards.map(opt).join('') + '<option value="*">Something other than a card…</option>';
   $('log-row').value = here && (all || buysOn(here)) ? id : every ? '' : (cards.find(r => r.id === view.card) || cards[0] || { id: '' }).id; $('log-rowl').textContent = all ? 'Payment To' : 'Card'; logKind();
 }
@@ -1133,7 +1159,7 @@ function drawSheet() {
     const two = view.sheet === 'loan2', H = ['Month', 'Period Start', 'Period End', 'Number of Days', two ? W('bal.loan2', 'Balance') : W('bal.home', 'Balance'), 'Monthly Payment', 'Interest', 'Principle Paid', 'Extra Add Up', 'Final Balance']; let rows, f = usd;
     if (two) { rows = loan2Rows().map(x => [x.k + 1, D(x.s), D(x.e), x.n, x.b, x.pay, x.g, x.p, 0, x.z]); $('sh').textContent = W('sh.loan2', 'Personal loan'); $('sp').textContent = `Interest Rate ${plain(KIT.loan2.rate)}%. Loan Amount ${usd(KIT.loan2.start)}. EMI ${usd(S.v.loan2)}. Total Interest Paid ${usd(sum(loan2Rows(), x => x.g))}.`; }
     else { f = n => inr(n, 2); const v = S.v, r = R.out[S.track], p = S.plans.find(x => x.id === S.track); let b = v.loan; rows = [];
-      const k0 = FRESH ? 1 : 0; for (let k = k0; k <= HORIZON && b > 0; k++) { const s = dayNo(Y0, M0 + k - 1, 6), e = dayNo(Y0, M0 + k, 5), n = span(s, e) + 1, g = b * v.rate / 100 / 365 * daysTo(k), extra = k ? (r.rows[k - 1].extra + r.rows[k - 1].toLoan) * r.rows[k - 1].fx : 0, emi = Math.min(k ? r.rows[k - 1].emiInr : v.emi0, b + g), ex = Math.min(extra, b + g - emi), z = Math.max(0, r2(b + g - emi - ex)); rows.push([k + 1 - k0, D(s), D(e), n, b, emi, g, emi - g, ex, z]); b = z; }
+      const k0 = FRESH ? 1 : 0; for (let k = k0; k <= HORIZON && b > 0; k++) { const s = dayNo(Y0, M0 + k - 1, 6), e = dayNo(Y0, M0 + k, 5), n = span(s, e) + 1, g = b * v.rate / 100 / 365 * daysTo(k), extra = k ? r.rows[k - 1].exRs : 0, emi = Math.min(k ? r.rows[k - 1].emiInr : v.emi0, b + g), ex = Math.min(extra, b + g - emi), z = Math.max(0, r2(b + g - emi - ex)); rows.push([k + 1 - k0, D(s), D(e), n, b, emi, g, emi - g, ex, z]); b = z; }
       $('sh').textContent = W('sh.home', 'Home loan'); $('sp').textContent = `Interest Rate ${plain(v.rate)}%. Current Principle ${inr(v.loan)}. EMI ${inr(v.emi)}${!FRESH && v.emi0 !== v.emi ? `, and ${inr(v.emi0)} on Jan 5, 2027` : ''}. Extra Add Up follows the plan “${p.name}”.`; }
     $('st').innerHTML = '<table class="num"><thead><tr>' + H.map(h => `<th>${h}</th>`).join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + r.map((x, i) => i ? `<td>${i < 4 ? x : f(x)}</td>` : `<th>${x}</th>`).join('') + '</tr>').join('') + '</tbody></table>';
   }
@@ -1397,66 +1423,68 @@ document.addEventListener('change', e => {
 /* ---------- Money to India: conversions you record, and the plan for each month ---------- */
 // A conversion lives in S.conv only. Expenses, Payday, the plans and the Forecast work their amounts out from it, so nothing is stored twice
 const sendTitle = () => CUR() === '₹' ? 'Money to India' : 'Money sent abroad';
-const HOMELOAN = '🏠 Home loan', perUsd = n => CUR() + n.toLocaleString(CLOC(), { minimumFractionDigits: 2, maximumFractionDigits: 4 }), r4 = x => Math.round(x * 1e4) / 1e4, familyName = () => W('b.family', 'Family');
+const HOMELOAN = '🏠 Home loan', HOMEEXTRA = '🏠 Home loan extra', perUsd = n => CUR() + n.toLocaleString(CLOC(), { minimumFractionDigits: 2, maximumFractionDigits: 4 }), r4 = x => Math.round(x * 1e4) / 1e4, familyName = () => W('b.family', 'Family');
 const away = () => S.cur !== '$';                                            // dollars sent abroad need no rate
-const sendNames = () => ({ fx: `Conversion rate, ${CUR()} for $1`, hl: HOMELOAN + ', ' + CUR(), fam: familyName() + ', ' + CUR(), fee: 'Conversion fee, $' });
-const partName = k => k === 'hl' ? HOMELOAN : familyName();
+const sendNames = () => ({ fx: `Conversion rate, ${CUR()} for $1`, hl: HOMELOAN + ', ' + CUR(), ex: HOMEEXTRA + ', ' + CUR(), fam: familyName() + ', ' + CUR(), fee: 'Conversion fee, $' });
+const partName = k => k === 'hl' ? HOMELOAN : k === 'ex' ? HOMEEXTRA : familyName();
+const sendParts = () => Object.keys(PART).filter(k => k === 'fam' || has('loan')), homeHere = x => !!x.home && away() && !isOff('india');   // lines filled in only from this screen
 function sent(m) {                                                           // one month in rupees and dollars: what was converted, and the plan for the rest
-  const i = mindex(m.id), x = sentIn(v2(S), i), p = i >= 0 ? R.out[S.track].rows[i] : null, both = r2(x.family + x.more), extra = p ? r2(p.extra + p.toLoan) : 0;
-  return { ...x, i, on: isSent(m), family: r2(both - x.fee), familyInr: x.familyInr + x.moreInr, usd: r2(x.emi + both), extra };
+  const i = mindex(m.id), x = sentIn(v2(S), i), p = i >= 0 ? R.out[S.track].rows[i] : null, both = r2(x.family + x.more), e = p ? { usd: r2(p.extra + p.toLoan), inr: Math.round(p.exRs) } : extraIn(v2(S), i, 0, 0), extra = has('loan') ? e.usd : 0;
+  return { ...x, i, on: isSent(m), family: r2(both - x.fee), familyInr: x.familyInr + x.moreInr, usd: r2(x.emi + both + extra), extra, extraInr: extra ? e.inr : 0 };
 }
 function planned(m) {                                                        // the rupees planned for one month, before any conversion
-  const v = v2(S), i = mindex(m.id), x = sentIn({ ...v, send: { [i]: { ...m, conv: null } } }, i); return { hl: x.emiInr, fam: x.familyInr + x.moreInr, fx: x.fx, fee: x.fee };
+  const v = v2(S), i = mindex(m.id), o = homePlan(S, m), x = sentIn({ ...v, send: { [i]: o } }, i), p = i >= 0 && R.out[S.track].rows[i]; return { hl: x.emiInr, ex: o.ex != null ? o.ex : p ? p.exPlan : 0, fam: x.familyInr + x.moreInr, fx: x.fx, fee: x.fee };
 }
 const sentMonths = () => S.months.filter(m => mindex(m.id) >= -1);           // December 2026 on: earlier months hold the amounts you typed
 const convAt = k => S.conv.filter(c => c.m === k).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0), convCount = n => `${n} ${n === 1 ? 'conversion' : 'conversions'}`;
 const sendBox = (m, k, id) => { const [, u, lo, hi] = SEND[k], h = control(`months|${m}|${k}`, `${mname(m)}, ${sendNames()[k]}`, u, lo, hi); return id ? h : h.replace(/ id="[^"]*"/, ''); };
 let indiaKey = '', convKey = '', cvMonth = '', cvAt = '', cvTyped = false;
 function sendLine(m, part) {                                                 // makes sure the month has the line this money is counted on
-  if (sendRow(S, m, part)) return; const link = part === 'hl' ? 'emi' : 'family', from = S.months.flatMap(x => x.rows).find(r => r.link === link);
-  m.rows.push({ id: from && !m.rows.some(r => r.id === from.id) ? from.id : nid('r'), to: from ? from.to : partName(part), type: part === 'hl' ? 'Loan' : 'Family Exp', req: 0, paid: 0, pay: payLabels(m.id)[0], due: '', on: '', link });
+  if (sendRow(S, m, part)) return; const link = PART[part], from = S.months.flatMap(x => x.rows).find(r => r.link === link);
+  m.rows.push({ id: from && !m.rows.some(r => r.id === from.id) ? from.id : nid('r'), to: from ? from.to : partName(part), type: part === 'fam' ? 'Family Exp' : 'Loan', req: 0, paid: 0, pay: payLabels(m.id)[0], due: '', on: '', link });
 }
-const sendLines = c => { const m = S.months.find(x => x.id === c.m); if (m) ['hl', 'fam'].forEach(k => c[k] > 0 && sendLine(m, k)); };
+const sendLines = c => { const m = S.months.find(x => x.id === c.m); if (m) Object.keys(PART).forEach(k => c[k] > 0 && sendLine(m, k)); };
 function convDate(c, d) {                                                    // a new date moves the conversion to that date's month, unless you chose another month for it
   const same = c.m === c.d.slice(0, 7), k = d.slice(0, 7); if (same && !S.months.some(m => m.id === k)) return false; c.d = d; if (same) c.m = k; return true;
 }
 function readConv() {
   const box = k => { const raw = $('cv-' + k).value.trim(), n = raw ? calcText(raw) : 0, [, , lo, hi] = SEND[k], ok = isFinite(n) && n >= 0 && n <= hi; $('cv-' + k).classList.toggle('bad', !ok); return ok ? (k === 'fee' ? r2(n) : r4(n)) : NaN; };
-  return { d: $('cv-d').value, m: $('cv-m').value, hl: has('loan') ? box('hl') : 0, fam: box('fam'), fx: away() ? box('fx') : 1, fee: box('fee'), note: $('cv-n').value.trim() };
+  return { d: $('cv-d').value, m: $('cv-m').value, hl: has('loan') ? box('hl') : 0, ex: has('loan') ? box('ex') : 0, fam: box('fam'), fx: away() ? box('fx') : 1, fee: box('fee'), note: $('cv-n').value.trim() };
 }
 function drawConvSum() {
-  const c = readConv(), ok = c.fx > 0 && isFinite(c.hl + c.fam + c.fee), u = ok ? convUsd(c) : null; $('cv-sum').innerHTML = !c.hl && !c.fam ? '' : !ok ? (away() ? 'Type the rate to see the dollars.' : '') : `${c.hl ? `${HOMELOAN} ${usd(u.hl)} · ` : ''}${c.fam ? `${esc(familyName())} ${usd(u.fam)} · ` : ''}<b>${usd(r2(u.hl + u.fam))} from checking</b>, counted in ${mname(c.m || view.m)}`;
+  const c = readConv(), ok = c.fx > 0 && isFinite(c.hl + c.ex + c.fam + c.fee), u = ok ? convUsd(c) : null; $('cv-sum').innerHTML = !c.hl && !c.ex && !c.fam ? '' : !ok ? (away() ? 'Type the rate to see the dollars.' : '') : `${c.hl ? `${HOMELOAN} ${usd(u.hl)} · ` : ''}${c.ex ? `${HOMEEXTRA} ${usd(u.ex)} · ` : ''}${c.fam ? `${esc(familyName())} ${usd(u.fam)} · ` : ''}<b>${usd(convAll(c))} from checking</b>, counted in ${mname(c.m || view.m)}`;
 }
 function fillConv() {                                                        // starts from what is still planned for the month
-  const m = month(), p = planned(m), g = convSum(S.conv)[m.id] || { hl: 0, fam: 0 }, t = iso(new Date()), any = convAt(m.id).length, put = (k, v) => { $('cv-' + k).value = v ? grouped(v, k === 'fee' ? '$' : '₹') : ''; $('cv-' + k).classList.remove('bad'); };
+  const m = month(), p = planned(m), g = convSum(S.conv)[m.id] || { hl: 0, ex: 0, fam: 0 }, t = iso(new Date()), any = convAt(m.id).length, put = (k, v) => { $('cv-' + k).value = v ? grouped(v, k === 'fee' ? '$' : '₹') : ''; $('cv-' + k).classList.remove('bad'); };
   $('cv-d').value = t.startsWith(m.id) ? t : m.id + '-' + (t < m.id ? '01' : String(lastDay(m.id)).padStart(2, '0')); $('cv-m').innerHTML = S.months.map(x => `<option value="${x.id}">${mname(x.id)}</option>`).join(''); $('cv-m').value = m.id;
-  put('hl', Math.max(0, r4(p.hl - g.hl))); put('fam', Math.max(0, r4(p.fam - g.fam))); put('fx', any ? null : m.fx); put('fee', any ? null : m.fee); $('cv-n').value = ''; cvTyped = false; drawConvSum();
+  put('hl', Math.max(0, r4(p.hl - g.hl))); put('ex', Math.max(0, r4(p.ex - g.ex))); put('fam', Math.max(0, r4(p.fam - g.fam))); put('fx', any ? null : m.fx); put('fee', any ? null : m.fee); $('cv-n').value = ''; cvTyped = false; drawConvSum();
 }
 function addConv() {
   const c = readConv(), stop = (id, t) => { $(id).classList.add('bad'); $(id).focus(); say(t, false); };
-  for (const k of ['hl', 'fam', 'fx', 'fee']) if (!isFinite(c[k])) return stop('cv-' + k, 'This amount cannot be read. Use numbers only');
-  if (!isDate(c.d)) return stop('cv-d', 'Choose the date first'); if (!c.hl && !c.fam) return stop(has('loan') ? 'cv-hl' : 'cv-fam', 'Type how much you sent'); if (!(c.fx >= SEND.fx[2])) return stop('cv-fx', 'Type the conversion rate you got');
-  $('cv-d').classList.remove('bad'); const u = convUsd(c); change(() => { const x = { id: nid('v'), ...c }; S.conv.push(x); sendLines(x); }); if (c.m !== view.m) openMonth(c.m); fillConv(); say(`${usd(r2(u.hl + u.fam))} now counts as paid in ${mname(c.m)}`, true);
+  for (const k of ['hl', 'ex', 'fam', 'fx', 'fee']) if (!isFinite(c[k])) return stop('cv-' + k, 'This amount cannot be read. Use numbers only');
+  if (!isDate(c.d)) return stop('cv-d', 'Choose the date first'); if (!c.hl && !c.ex && !c.fam) return stop(has('loan') ? 'cv-hl' : 'cv-fam', 'Type how much you sent'); if (!(c.fx >= SEND.fx[2])) return stop('cv-fx', 'Type the conversion rate you got');
+  $('cv-d').classList.remove('bad'); change(() => { const x = { id: nid('v'), ...c }; S.conv.push(x); sendLines(x); }); if (c.m !== view.m) openMonth(c.m); fillConv(); say(`${usd(convAll(c))} now counts as paid in ${mname(c.m)}`, true);
 }
 function buildIndia() {
-  const list = sentMonths(), key = list.map(m => m.id).join() + familyName(), k = month().id, N = sendNames(); if (!away()) delete N.fx; if (key !== indiaKey) {
-    indiaKey = key; $('int').innerHTML = `<table class="num" style="min-width:1080px"><thead><tr><th>Month</th>${Object.values(N).map(n => `<th>${esc(n)}</th>`).join('')}<th>${HOMELOAN}, $</th><th>${esc(familyName())}, $</th><th>Fee, $</th><th>Total, $</th></tr></thead><tbody>${list.map(m => `<tr><th>${mname(m.id)}</th>${Object.keys(N).map(f => `<td>${sendBox(m.id, f)}</td>`).join('')}${['a', 'b', 'c', 'd'].map(c => `<td id="in${c}-${m.id}"></td>`).join('')}</tr>`).join('')}</tbody></table>`; }
+  const list = sentMonths(), key = list.map(m => m.id).join() + familyName(), k = month().id, N = sendNames(); if (!away()) delete N.fx; if (!has('loan')) { delete N.hl; delete N.ex; } if (key !== indiaKey) {
+    indiaKey = key; $('int').innerHTML = `<table class="num" style="min-width:1320px"><thead><tr><th>Month</th>${Object.values(N).map(n => `<th>${esc(n)}</th>`).join('')}<th>${HOMELOAN}, $</th><th>${HOMEEXTRA}, $</th><th>${esc(familyName())}, $</th><th>Fee, $</th><th>Total, $</th></tr></thead><tbody>${list.map(m => `<tr><th>${mname(m.id)}</th>${Object.keys(N).map(f => `<td>${sendBox(m.id, f)}</td>`).join('')}${['a', 'b', 'c', 'd', 'e'].map(c => `<td id="in${c}-${m.id}"></td>`).join('')}</tr>`).join('')}</tbody></table>`; }
   if ($('inr').dataset.at !== k + familyName()) { $('inr').dataset.at = k + familyName(); $('inr').innerHTML = Object.entries(N).map(([f, n]) => `<div><label for="months|${k}|${f}">${esc(n)}</label>${sendBox(k, f, 1)}</div>`).join(''); }
   const all = S.conv.slice().sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0), ck = all.map(c => c.id).join() + S.months.length + familyName() + S.cur; if (ck === convKey) return; convKey = ck;
   const f = (c, x) => control(`conv|${c.id}|${x}`, `${nice(c.d)}, ${sendNames()[x]}`, SEND[x][1], SEND[x][2], SEND[x][3]);
-  $('cvl').innerHTML = !all.length ? '<p class="empty" style="padding:16px">No conversions recorded yet. Fill in the form above after you send money.</p>' : `<table class="num"><thead><tr><th>Date</th><th>Counts in</th><th>${HOMELOAN}, ${CUR()}</th><th>${esc(familyName())}, ${CUR()}</th>${away() ? `<th>Rate, ${CUR()} for $1</th>` : ''}<th>Fee, $</th><th>From checking</th><th>Note</th><th></th></tr></thead><tbody>${all.map(c => `<tr><td class="cY"><input type="date" data-p="conv|${c.id}|d" aria-label="Date"></td><td class="cY"><select data-p="conv|${c.id}|m" aria-label="Counts in">${S.months.map(x => `<option value="${x.id}">${mname(x.id)}</option>`).join('')}</select></td>${['hl', 'fam', ...(away() ? ['fx'] : []), 'fee'].map(x => `<td class="cA">${f(c, x)}</td>`).join('')}<td class="cR"><span id="cvu-${c.id}"></span></td><td><input data-p="conv|${c.id}|note" maxlength="200" aria-label="Note"></td><td><button class="mini" data-delconv="${c.id}" aria-label="Delete the conversion of ${nice(c.d)}">×</button></td></tr>`).join('')}</tbody></table>`;
+  $('cvl').innerHTML = !all.length ? '<p class="empty" style="padding:16px">No conversions recorded yet. Fill in the form above after you send money.</p>' : `<table class="num"><thead><tr><th>Date</th><th>Counts in</th><th>${HOMELOAN}, ${CUR()}</th><th>${HOMEEXTRA}, ${CUR()}</th><th>${esc(familyName())}, ${CUR()}</th>${away() ? `<th>Rate, ${CUR()} for $1</th>` : ''}<th>Fee, $</th><th>From checking</th><th>Note</th><th></th></tr></thead><tbody>${all.map(c => `<tr><td class="cY"><input type="date" data-p="conv|${c.id}|d" aria-label="Date"></td><td class="cY"><select data-p="conv|${c.id}|m" aria-label="Counts in">${S.months.map(x => `<option value="${x.id}">${mname(x.id)}</option>`).join('')}</select></td>${['hl', 'ex', 'fam', ...(away() ? ['fx'] : []), 'fee'].map(x => `<td class="cA">${f(c, x)}</td>`).join('')}<td class="cR"><span id="cvu-${c.id}"></span></td><td><input data-p="conv|${c.id}|note" maxlength="200" aria-label="Note"></td><td><button class="mini" data-delconv="${c.id}" aria-label="Delete the conversion of ${nice(c.d)}">×</button></td></tr>`).join('')}</tbody></table>`;
 }
 function drawIndia() {
-  const m = month(), ok = mindex(m.id) >= -1, cells = x => [x.emi, x.family, x.fee, x.usd].map(n => usd(n)), name = mname(m.id), g = convSum(S.conv)[m.id], n = convAt(m.id).length, o = B[m.id];
-  const at = JSON.stringify([sendOf(m), g]); if (cvMonth !== m.id || (at !== cvAt && !cvTyped)) { cvMonth = m.id; fillConv(); } cvAt = at; $('inh').textContent = 'Plan for ' + name; $('inr').hidden = !ok; $('inu').hidden = !ok || !isSent(m); $('cv-hlw').hidden = !has('loan'); $('cv-fxw').hidden = !away();
-  const N = sendNames(); ['hl', 'fam', 'fx', 'fee'].forEach(k => $('cv-' + k + 'l').textContent = N[k]); drawConvSum();
+  const m = month(), ok = mindex(m.id) >= -1, cells = x => [x.emi, x.extra, x.family, x.fee, x.usd].map(n => usd(n)), name = mname(m.id), g = convSum(S.conv)[m.id], n = convAt(m.id).length, o = B[m.id];
+  const at = JSON.stringify([planned(m), g]); if (cvMonth !== m.id || (at !== cvAt && !cvTyped)) { cvMonth = m.id; fillConv(); } cvAt = at; $('inh').textContent = 'Plan for ' + name; $('inr').hidden = !ok; $('inu').hidden = !ok || !isSent(m); $('cv-hlw').hidden = $('cv-exw').hidden = !has('loan'); $('cv-fxw').hidden = !away();
+  const N = sendNames(); ['hl', 'ex', 'fam', 'fx', 'fee'].forEach(k => $('cv-' + k + 'l').textContent = N[k]); drawConvSum();
   $('cvw').hidden = !(isSent(m) && m.fx != null && !n); $('cvw').textContent = `A rate is filled in for ${name}, but no conversion is recorded, so nothing counts as paid yet. If you sent it, check the form and save.`;
-  const rows = ['hl', 'fam'].filter(k => k === 'fam' || has('loan')).map(k => { const r = sendRow(S, m, k), x = r && o.rows.find(y => y.r === r); return { k, x, s: g ? g[k] : 0, want: ok ? planned(m)[k] : 0 }; });
+  const rows = sendParts().map(k => { const r = sendRow(S, m, k), x = r && o.rows.find(y => y.r === r); return { k, x, s: g ? g[k] : 0, want: ok ? planned(m)[k] : 0 }; });
+  if (!rows.find(y => y.k === 'ex' && (y.want || y.s || (y.x && y.x.paid)))) rows.splice(0, rows.length, ...rows.filter(y => y.k !== 'ex'));
   $('insh').textContent = name + (n ? `: ${convCount(n)}` : ': nothing sent yet');
-  $('ino').innerHTML = [...rows.map(({ k, x, s, want }) => { const rest = r4(Math.max(0, want - s)); return [partName(k), x ? usd(x.paid) : usd(0), s ? `${inr(s)} sent${ok ? rest ? `, ${inr(rest)} still planned` : ', nothing left to send' : ''}` : x && x.paid ? 'Typed in Expenses' : ok ? `${inr(want)} planned${x && away() ? `, about ${usd(x.req)}` : ''}` : '']; }), ['Paid in Expenses', usd(r2(sum(rows, r => r.x ? r.x.paid : 0))), `of ${usd(r2(sum(rows, r => r.x ? r.x.req : 0)))} for ${name}`]].map(([h, v, s]) => `<div><h3>${esc(h)}</h3><strong class="big num">${v}</strong><span class="soft num">${esc(s)}</span></div>`).join('');
-  $('inp').textContent = !ok ? 'This month keeps the plan amounts from your sheet. A conversion you record still counts in it.' : [m.fx == null && away() ? `Until you record a rate, the plan’s ${perUsd(planned(m).fx)} is used.` : '', mindex(m.id) < 0 && !n ? 'Expenses keeps the amounts typed for this month until you record a conversion.' : ''].filter(Boolean).join(' ');
-  S.conv.forEach(c => { const u = convUsd(c), el = $('cvu-' + c.id); if (el) el.textContent = usd(r2(u.hl + u.fam)); });
-  sentMonths().forEach(q => cells(sent(q)).forEach((t, i) => { const el = $(`in${'abcd'[i]}-${q.id}`); el.textContent = t; el.classList.toggle('soft', q.fx == null && !S.conv.some(c => c.m === q.id)); }));
+  $('ino').innerHTML = [...rows.map(({ k, x, s, want }) => { const rest = r4(Math.max(0, want - s)); return [partName(k), x ? usd(x.paid) : usd(0), s ? `${inr(s)} sent${ok ? rest ? `, ${inr(rest)} still planned` : ', nothing left to send' : ''}` : x && x.paid ? 'Typed in Expenses. Record the conversion to replace it' : ok ? `${inr(want)} planned${x && away() ? `, about ${usd(x.req)}` : ''}` : '']; }), ['Paid in Expenses', usd(r2(sum(rows, r => r.x ? r.x.paid : 0))), `of ${usd(r2(sum(rows, r => r.x ? r.x.req : 0)))} for ${name}`]].map(([h, v, s]) => `<div><h3>${esc(h)}</h3><strong class="big num">${v}</strong><span class="soft num">${esc(s)}</span></div>`).join('');
+  $('inp').textContent = !ok ? 'This month keeps the plan amounts from your sheet. A conversion you record still counts in it.' : [m.fx == null && away() ? `Until you record a rate, the plan’s ${perUsd(planned(m).fx)} is used.` : '', 'Expenses takes Required from this plan, and Paid from your conversions.'].filter(Boolean).join(' ');
+  S.conv.forEach(c => { const el = $('cvu-' + c.id); if (el) el.textContent = usd(convAll(c)); });
+  sentMonths().forEach(q => cells(sent(q)).forEach((t, i) => { const el = $(`in${'abcde'[i]}-${q.id}`); el.textContent = t; el.classList.toggle('soft', q.fx == null && !S.conv.some(c => c.m === q.id)); }));
 }
 
 /* ---------- Paydays: what each paycheck must cover ---------- */
@@ -1682,8 +1710,8 @@ function moneySheets() {
     make('Payday', [18, 16, 14, 14, 14, 16, 16], 1, add => { add(...head('Paycheck', 'Date', 'Before it', 'Money in', 'Must cover', 'Left after it', 'Safe to spend')); paydays().forEach(x => { add(payLabels(x.m)[x.k] + ', ' + MON[+x.m.slice(5) - 1], [x.d, 'date'], usdc(x.start), usdc(x.got), usdc(x.need), usdc(x.free), usdc(x.safe)); }); }),
     make('Needs, wants, savings', [30, 16, 16, 16], 0, (add, at) => { add([`${view.nws === 'avg' ? 'Average of up to 3 months to ' : ''}${mname(k)}`, '', '', 1]); add('Take-home pay', usdc(z.pay)); add(); Object.keys(GRP).forEach(id => { add(...head(GRP[id], 'Current Amount', 'Target Amount', 'Difference')); const a = at(), l = z.rows.filter(x => x.g.grp === id), t = z.tot.find(x => x.id === id); l.forEach(x => { const r = at(); add(x.g.name, usdc(x.now), usdc(x.goal), usdc(r2(x.goal - x.now), `C${r}-B${r}`)); }); const r = at(), s = c => l.length ? `SUM(${c}${a}:${c}${r - 1})` : ''; add(['Total', '', L, 1], usdc(t.now, s('B'), 1), usdc(t.goal, s('C'), 1), usdc(r2(t.goal - t.now), `C${r}-B${r}`, 1)); add(['% of Income', '', L, 1], [z.pay ? t.now / z.pay : 0, 'pct', L, 1, `IFERROR(B${r}/$B$2,0)`], [z.pay ? t.goal / z.pay : 0, 'pct', L, 1, `IFERROR(C${r}/$B$2,0)`]); add(); }); }),
     make('Yearly bills', [26, 16, 40, 16, 16, 16], 0, (add, at) => { add(...head('Bill', 'Yearly amount', 'Month paid from ' + bank(), 'Saved so far', 'Still to save', 'Target day')); const a = at(); S.bills.forEach(b => { const r = at(), g = b.got != null && !fromPay(b); add(b.name, usdc(b.amt), BILLMON[monOf(b)][1], g ? usdc(b.got) : '', g ? usdc(r2(Math.max(0, b.amt - b.got)), `MAX(0,B${r}-D${r})`) : '', g && b.day ? b.day : ''); }); add(['Total from ' + bank(), '', L, 1], usdc(sum(held(), b => b.amt), S.bills.length ? `SUMIF(C${a}:C${at() - 1},"<>${BILLMON[14][1]}",B${a}:B${at() - 1})` : '', 1)); add(); add([FRESH ? 'Held at the start' : 'Held on December 31, 2026', '', '', 1], usdc(S.v.res0)); const h = at() - 1; add(...head('Month', 'Moved to ' + bank(), 'Bills paid', 'Paid out', 'Left in ' + bank(), 'Real balance')); ally.forEach((x, i) => { const r = at(); add([x.k + '-01', 'mon'], usdc(x.put), x.due.map(y => y.b.name).join(', '), usdc(x.out), x.real ? usdc(x.bal, `F${r}`) : usdc(x.bal, `${i ? 'E' + (r - 1) : 'B' + h}+B${r}-D${r}`), x.real ? usdc(x.bal) : ''); }); }),
-    make(sendTitle(), [18, 22, 18, 18, 18, 18, 18, 14, 16, 16], 1, (add, at) => { add(...head('Month', ...Object.values(sendNames()), HOMELOAN + ', $', familyName() + ', $', 'Fee, $', 'Total, $', 'Rate used')); sentMonths().forEach(m => { const x = sent(m), r = at(), n = (v, f) => v == null ? '' : [v, f]; add([m.id + '-01', 'mon'], n(m.fx, 'inr'), [x.emiInr, 'inr'], [x.familyInr, 'inr'], n(m.fee, 'usd'), usdc(x.emi, S.conv.some(c => c.m === m.id) ? '' : `ROUND(C${r}/J${r},2)`), usdc(x.family), usdc(x.fee), usdc(x.usd, `SUM(F${r}:H${r})`), [x.fx, 'inr']); }); }),
-    make('Conversions', [16, 18, 18, 18, 18, 14, 16, 30], 1, (add, at) => { const N = sendNames(); add(...head('Date', 'Counts in', N.hl, N.fam, N.fx, N.fee, 'Total, $', 'Note')); S.conv.slice().sort((a, b) => a.d < b.d ? -1 : 1).forEach(c => { const r = at(), u = convUsd(c); add([c.d, 'date'], [c.m + '-01', 'mon'], [c.hl, 'inr'], [c.fam, 'inr'], [c.fx, 'inr'], usdc(c.fee), usdc(r2(u.hl + u.fam), `ROUND(C${r}/E${r},2)+ROUND(D${r}/E${r},2)+F${r}`), c.note); }); }),
+    make(sendTitle(), [18, 22, 18, 20, 18, 18, 18, 20, 18, 14, 16, 16], 1, (add, at) => { add(...head('Month', ...Object.values(sendNames()), HOMELOAN + ', $', HOMEEXTRA + ', $', familyName() + ', $', 'Fee, $', 'Total, $', 'Rate used')); sentMonths().forEach(m => { const x = sent(m), r = at(), n = (v, f) => v == null ? '' : [v, f]; add([m.id + '-01', 'mon'], n(m.fx, 'inr'), [x.emiInr, 'inr'], [x.extraInr, 'inr'], [x.familyInr, 'inr'], n(m.fee, 'usd'), usdc(x.emi, S.conv.some(c => c.m === m.id) ? '' : `ROUND(C${r}/L${r},2)`), usdc(x.extra), usdc(x.family), usdc(x.fee), usdc(x.usd, `SUM(G${r}:J${r})`), [x.fx, 'inr']); }); }),
+    make('Conversions', [16, 18, 18, 20, 18, 18, 14, 16, 30], 1, (add, at) => { const N = sendNames(); add(...head('Date', 'Counts in', N.hl, N.ex, N.fam, N.fx, N.fee, 'Total, $', 'Note')); S.conv.slice().sort((a, b) => a.d < b.d ? -1 : 1).forEach(c => { const r = at(); add([c.d, 'date'], [c.m + '-01', 'mon'], [c.hl, 'inr'], [c.ex, 'inr'], [c.fam, 'inr'], [c.fx, 'inr'], usdc(c.fee), usdc(convAll(c), `ROUND(C${r}/F${r},2)+ROUND(D${r}/F${r},2)+ROUND(E${r}/F${r},2)+G${r}`), c.note); }); }),
     make('Owed to you', [24, 18, 24, 14, 40], 0, (add, at) => { add(...head('Person', 'Owed today', 'Next phone share', 'On', 'Ask for')); owedAll().forEach(x => add(x.p.name, usdc(x.bal), x.share ? usdc(x.share) : '', x.next ? [x.next, 'date'] : '', x.next ? usdc(x.ask) : '')); add(); add(...head('Date', 'Person', 'What', 'Amount', 'Note')); S.owe.slice().sort((a, b) => a.d < b.d ? -1 : 1).forEach(x => add([x.d, 'date'], whoName(x.p), x.kind === 'paid' ? 'They paid you' : 'You paid for them', usdc(x.amt), x.note)); }),
     make('Net worth', [18, 16, 16, 16, 16, 18, 16, 16, 16], 1, (add, at) => { add(...head('End of', ...WLINES.map(x => x[1]()), 'All debts', 'Net worth')); all.filter(x => x.i < 24 || ym(x.i).m === 11).forEach(x => { const r = at(); add([mkey(x.i) + '-01', 'mon'], ...WLINES.map(([f]) => usdc(x[f])), usdc(x.debt, `SUM(B${r}:E${r})`), usdc(x.net, `F${r}+G${r}-H${r}`)); }); })
   ];
@@ -1724,7 +1752,7 @@ let found = 60;
 function allSpending() {                                                     // statement purchases plus what was logged by hand, each once; paying a card off is not spending
   const out = S.buys.map(b => { const h = HAND.get(b.id), cat = buyCat(b); return { d: b.d, m: b.d.slice(0, 7), t: 'spend', n: b.what, s: h ? ['Also entered by hand', h.note].filter(Boolean).join(': ') : '', w: cardName(b.card), amt: b.amt, b: b.id, cat }; });
   for (const e of S.exp) { if (TWIN.has(e.id)) continue; const r = ((S.months.find(m => m.id === e.m) || { rows: [] }).rows.find(x => x.id === e.row)) || { to: rowName(e.m, e.row), type: '' }; if (e.kind === 'paid' && r.type === 'Credit Card') continue; out.push({ d: e.d, m: e.m, t: 'track', n: e.note || r.to, s: 'Entered by hand', w: e.note ? r.to : '', amt: e.amt, cat: e.cat, bill: !needsCat(r, e.kind) }); }
-  for (const c of S.conv) { const u = convUsd(c); for (const k of ['hl', 'fam']) if (c[k]) out.push({ d: c.d, m: c.m, t: 'india', n: partName(k), s: c.note, w: sendTitle(), amt: u[k], cat: '', bill: 1 }); }
+  for (const c of S.conv) { const u = convUsd(c); for (const k in PART) if (c[k]) out.push({ d: c.d, m: c.m, t: 'india', n: partName(k), s: c.note, w: sendTitle(), amt: u[k], cat: '', bill: 1 }); }
   return out.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
 }
 function drawFind() {
@@ -1738,7 +1766,7 @@ function drawFind() {
 
 /* ---------- Updating the app from GitHub ---------- */
 // The browser gives a web page no way to run git. Instead, the service worker downloads the files published from the repository, and the new version starts only when you say so
-const VERSION = '2026.12.25.2-ee50';
+const VERSION = '2026.12.25.3-3f2f';
 let updating = false;
 const upSay = (t, bad) => { $('up-msg').textContent = t; $('up-msg').classList.toggle('neg', !!bad); };
 const settled = w => new Promise(done => { const t = setTimeout(() => done('slow'), 6e4), look = () => { if (['installed', 'activated', 'redundant'].includes(w.state)) { clearTimeout(t); done(w.state); } }; w.addEventListener('statechange', look); look(); });
@@ -1902,7 +1930,7 @@ function line(path) {                                                        // 
   if (t === 'acc') { const a = S.acc.find(x => x.id === m), x = a && accRows(a).find(y => y.r.id === id); return x ? { x, k } : null; }
   if (t !== 'months' || id == null || !B[m]) return null; const x = B[m][g].find(y => y.r.id === id); return x ? { x, k } : null;
 }
-const value = (path, o, k) => { if ((k === 'hl' || k === 'fam') && o[k] == null && B[o.id]) return planned(o)[k]; const w = line(path); return w && w.x[k] !== undefined ? w.x[k] : o[k]; };
+const value = (path, o, k) => { if (PART[k] && /^months\|[^|]+\|[^|]+$/.test(path) && o[k] == null && B[o.id]) return planned(o)[k]; const w = line(path); return w && w.x[k] !== undefined ? w.x[k] : o[k]; };
 function fill(el) {
   const [o, k] = find(el.dataset.p), x = value(el.dataset.p, o, k); if (x == null && /^act\||\|got$|^months\|[^|]+\|[^|]+$/.test(el.dataset.p)) { el.classList.remove('bad'); el.value = ''; return; } if (x == null) return;
   el.classList.remove('bad'); el.value = el.dataset.u ? grouped(x, el.dataset.u) : x;
@@ -2109,7 +2137,7 @@ async function copyText() {
 const backup = () => JSON.stringify({ format: FORMAT, version: 3, exported: new Date().toISOString(), kit: KIT, current: S, history: log.slice(1) }, null, 1);
 const csv = rows => { const q = x => { let s = String(x); if (/^[=+@\t]|^-(?![\d$])/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }; return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n'); };
 const historyCsv = () => csv([['When', 'Action', 'Item', 'Old value', 'New value'], ...log.slice(1).flatMap(e => (e.patch.length ? e.patch.map(describe) : [{ l: '', o: '', n: '' }]).map(c => [stamp(e.ts), VERB[e.kind], c.l, c.o, c.n]))]);
-const expenseCsv = () => csv([['Date', 'Month', 'Payment To', 'Added As', 'Amount', 'Note', 'Category'], ...S.exp.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).map(e => [e.d, e.m, rowName(e.m, e.row), e.kind === 'charge' ? 'Bought on card' : 'Paid', e.amt, e.note, e.cat ? catName(e.cat) : '']), ...S.conv.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).flatMap(c => ['hl', 'fam'].filter(k => c[k]).map(k => [c.d, c.m, partName(k), sendTitle(), convUsd(c)[k], c.note, ''])), ...S.buys.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).map(b => [b.d, b.d.slice(0, 7), cardName(b.card), 'From a card statement', b.amt, b.what, b.cat ? catName(b.cat) : ''])]);
+const expenseCsv = () => csv([['Date', 'Month', 'Payment To', 'Added As', 'Amount', 'Note', 'Category'], ...S.exp.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).map(e => [e.d, e.m, rowName(e.m, e.row), e.kind === 'charge' ? 'Bought on card' : 'Paid', e.amt, e.note, e.cat ? catName(e.cat) : '']), ...S.conv.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).flatMap(c => Object.keys(PART).filter(k => c[k]).map(k => [c.d, c.m, partName(k), sendTitle(), convUsd(c)[k], c.note, ''])), ...S.buys.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).map(b => [b.d, b.d.slice(0, 7), cardName(b.card), 'From a card statement', b.amt, b.what, b.cat ? catName(b.cat) : ''])]);
 const sameStart = k => k && k.original && !diff(ORIGINAL, clean(k.original) || {}).some(p => !p[0].startsWith('cats'));
 function takeUpdates(k) {                                                    // adds new figures and wording, and keeps everything you entered
   const list = (Array.isArray(k.updates) ? k.updates : []).map(cleanUpdate).filter(Boolean), fresh = list.filter(u => !KIT.updates.some(x => x.id === u.id));
@@ -2151,7 +2179,7 @@ function onInput(e) {
   }
   if (p.startsWith('months|') && SEND[k]) {                                  // the money-to-India fields: empty means the plan's figure
     const raw = x.trim(), n = raw ? r4(calcText(raw)) : null, ok = !raw || (n >= SEND[k][2] && n <= SEND[k][3]); el.classList.toggle('bad', !ok); if (!ok) return;
-    if (bare(o[k]) === n) return; o[k] = n; return draw();
+    if (bare(o[k]) === n) return; o[k] = n; if (n && PART[k]) sendLine(o, k); return draw();
   }
   if (p.startsWith('conv|') && k === 'd') { if (!isDate(x)) return; if (o.d === x) return; if (!convDate(o, x)) { el.value = o.d; return say('The tracker has no month for that date yet', false); } sendLines(o); return draw(); }
   if (u === 'sum') {
@@ -2202,7 +2230,7 @@ document.addEventListener('click', e => {
   else if (d.o) change(() => S.v[d.o] = BASE.v[d.o]);
   else if (d.null) change(() => { const [o, k] = find(d.null); o[k] = null; delete o[k + 'X']; });
   else if (d.delconv) change(() => S.conv = S.conv.filter(x => x.id !== d.delconv));
-  else if (d.sendx) change(() => Object.keys(SEND).forEach(k => month()[k] = null));
+  else if (d.sendx) change(() => { Object.keys(SEND).forEach(k => m[k] = null); m.rows.forEach(r => { if (Object.values(PART).includes(r.link)) { r.req = null; delete r.reqX; } }); });
   else if (d.xm) change(() => S.v.extraMonths ^= 1 << +d.xm);
   else if (d.fin) change(() => { const a = S.act.find(x => x.id === d.fin); if (a) a.done = a.done ? 0 : 1; else S.act.push({ id: d.fin, loan: null, fund: null, card: null, res: null, done: 1 }); });
   else if (d.delcal) change(() => S.cal = S.cal.filter(x => x.id !== d.delcal));
@@ -2216,7 +2244,7 @@ document.addEventListener('click', e => {
   else if (d.cat) { catPick = catPick === d.cat ? '' : d.cat; logKind(); }
   else if (d.delcat) change(() => S.cats = S.cats.filter(x => x.id !== d.delcat));
   else if (d.pie) { view.pie = d.pie; keep(); drawHome(); }
-  else if (d.logto) { const x = B[m.id].rows.find(y => y.r.id === d.logto); fillRows(d.logto); kindPick = x.rem > 0 || x.r.type !== 'Credit Card' ? 'paid' : 'charge'; logKind(); $('log-amt').value = x.rem > 0 ? x.rem.toFixed(2) : ''; $('log').scrollIntoView({ block: 'center' }); $('log-amt').focus(); all($('log-amt')); }
+  else if (d.logto) { const x = B[m.id].rows.find(y => y.r.id === d.logto); if (homeHere(x)) return openScreen('india'); fillRows(d.logto); kindPick = x.rem > 0 || x.r.type !== 'Credit Card' ? 'paid' : 'charge'; logKind(); $('log-amt').value = x.rem > 0 ? x.rem.toFixed(2) : ''; $('log').scrollIntoView({ block: 'center' }); $('log-amt').focus(); all($('log-amt')); }
   else if (d.reprow) repeatRow(m, d.reprow);
   else if (d.delrow) { if (B[m.id].rows.some(x => x.r.id === d.delrow && x.sent)) return say(`Delete its conversions under ${sendTitle()} first`, false); if (S.exp.some(x => x.m === m.id && x.row === d.delrow)) return say('Move or remove the expenses on this line first', false); if (m.rows.length < 2) return; if (laterRow(m, d.delrow)) return askRemove(m, d.delrow); change(() => m.rows.splice(m.rows.findIndex(x => x.id === d.delrow), 1)); }
   else if (d.delinc) change(() => m.inc.splice(m.inc.findIndex(x => x.id === d.delinc), 1));

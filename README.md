@@ -14,7 +14,7 @@ It works on Windows, Mac, Android phones and tablets, iPhone and iPad.
 - Sets money aside for yearly bills such as insurance and registration
 - Follows savings, loans and a home loan, and forecasts the months ahead
 - Reads card statements (PDF or CSV) on your device and sorts the purchases into categories. This works best with statements from large US banks, so check the result
-- Turns each recorded conversion of money sent abroad into a payment in the expenses of its month
+- Takes the planned and paid amounts of money sent abroad (home loan, home loan extra, parents) from one place, Money to India, and fills the expenses of the month with them
 - Keeps a history of every change, so you can undo a change or go back to an older version
 - Exports to Excel and CSV
 
