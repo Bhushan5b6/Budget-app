@@ -1,14 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Budget">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" role="img" aria-label="Budget">
   <title>Budget</title>
-  <!-- One letter B, made of a white dollar sign laid over an orange rupee sign -->
-  <rect width="512" height="512" fill="#1240e0"/>
-  <g fill="none" stroke="#ff9a5c">
-    <path d="M298 112C386 112 386 250 298 250M170 214V400" stroke-width="54"/>
-    <path d="M112 181H352" stroke-width="34"/>
-    <path d="M196 250L330 408" stroke-width="36"/>
-  </g>
-  <g fill="none" stroke="#fff">
-    <path d="M300 112H206A36 36 0 0 0 170 148V214A36 36 0 0 0 206 250H290C396 250 396 400 290 400H112" stroke-width="54"/>
-    <path d="M250 46V112M250 400V466" stroke-width="42"/>
-  </g>
+  <!-- One letter B holding a dollar sign (left) and a rupee sign (right) -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="640" y1="272" x2="700" y2="928"><stop offset="0" stop-color="#FFF6A6"/><stop offset=".35" stop-color="#FEDF7C"/><stop offset=".68" stop-color="#FDCC5A"/><stop offset="1" stop-color="#F7B740"/></linearGradient>
+    <linearGradient id="l" gradientUnits="userSpaceOnUse" x1="298" y1="0" x2="560" y2="0"><stop offset="0" stop-color="#F9AE34" stop-opacity=".75"/><stop offset="1" stop-color="#F9AE34" stop-opacity="0"/></linearGradient>
+    <radialGradient id="r" gradientUnits="userSpaceOnUse" cx="300" cy="800" r="400"><stop offset="0" stop-color="#CF7A0A"/><stop offset=".35" stop-color="#D5840F" stop-opacity=".7"/><stop offset="1" stop-color="#E59A22" stop-opacity="0"/></radialGradient>
+    <mask id="m" maskUnits="userSpaceOnUse" x="250" y="220" width="780" height="760"><g fill="#fff" fill-rule="evenodd" stroke="#000" stroke-width="5">
+    <path d="M298 272H496V347C413 358 357 410 357 482C357 548 402 592 481 622C420 645 388 676 388 716C388 758 430 784 522 772V823C440 829 392 862 298 928Z"/>
+    <path d="M496 851V928H347C405 889 443 861 496 851Z"/>
+    <path d="M595 272H692C826 272 914 336 914 436C914 453 912 468 907 484H802C808 470 811 456 811 440C811 386 764 352 692 352H595Z"/>
+    <path d="M876 598C933 628 967 680 967 742C967 854 873 928 724 928H595V842H718C822 842 891 790 891 712C891 680 877 650 849 630C860 621 869 611 876 598Z"/>
+    <path d="M520 272H574V365C633 370 674 393 688 434L574 420V542C640 566 681 616 681 678C681 738 640 787 574 810V928H520V599C432 570 384 532 384 474C384 414 440 371 520 365ZM520 420C484 422 461 440 461 465C461 491 482 511 520 522ZM574 618V755C605 742 624 716 624 686C624 655 606 631 574 618Z"/>
+    <path d="M613 501H892C892 518 884 533 869 544H809C812 551 814 558 815 566H868C868 588 860 603 842 612C834 607 826 604 816 602C811 646 787 674 748 682L832 799C820 808 806 811 791 810L698 681C698 666 697 652 694 638H732C755 638 769 625 771 602H677C669 588 659 576 646 566H770C769 557 765 550 760 544H613Q611 544 611 542V503Q611 501 613 501Z"/>
+    </g><path d="M516 775.6L530 774V821L516 821.2Z" fill="#fff"/></mask>
+  </defs>
+  <rect width="1254" height="1254" fill="#050235"/>
+  <g transform="translate(627 627) scale(1.33) translate(-632.5 -600)"><g mask="url(#m)"><path fill="url(#g)" d="M250 220H1030V980H250Z"/><path fill="url(#l)" d="M250 220H1030V980H250Z"/><path fill="url(#r)" d="M250 220H1030V980H250Z"/></g></g>
 </svg>

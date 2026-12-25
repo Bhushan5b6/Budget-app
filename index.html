@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-EeAmQs8SqMDngyGu9XY7APaYqqAirA/2v/pnGc6gxQk=' 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AE6SoVhmcvbflK3wYicJ0HRo2QSeiJsLIQggDD/LrLg=' 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#1240e0">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b3fc4">
@@ -1738,7 +1738,7 @@ function drawFind() {
 
 /* ---------- Updating the app from GitHub ---------- */
 // The browser gives a web page no way to run git. Instead, the service worker downloads the files published from the repository, and the new version starts only when you say so
-const VERSION = '2026.12.25-ee50';
+const VERSION = '2026.12.25.2-ee50';
 let updating = false;
 const upSay = (t, bad) => { $('up-msg').textContent = t; $('up-msg').classList.toggle('neg', !!bad); };
 const settled = w => new Promise(done => { const t = setTimeout(() => done('slow'), 6e4), look = () => { if (['installed', 'activated', 'redundant'].includes(w.state)) { clearTimeout(t); done(w.state); } }; w.addEventListener('statechange', look); look(); });
